@@ -1,0 +1,35 @@
+name: Update profile stats
+
+on:
+  schedule:
+    - cron: "37 20 * * *" # 02:07 in India
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: stats
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@CHECKOUT # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-python@PYTHON # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install --only-binary :all: -r stats/requirements.txt
+      - run: python stats/update.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Commit if anything changed
+        run: |
+          git add README.md stats/data.json assets/calendar.svg assets/trophies.svg assets/oss.svg
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update profile stats"
+          git push origin HEAD:main
