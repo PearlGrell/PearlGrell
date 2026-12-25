@@ -3,23 +3,15 @@
 Reads public GitHub and LeetCode data, merges it into stats/data.json and redraws
 three SVGs. Run with --offline to redraw from data.json without fetching.
 """
-import datetime as dt, io, json, math, os, re, sys, urllib.parse, urllib.request
+import datetime as dt, json, math, os, re, sys, urllib.parse, urllib.request
 from collections import Counter
 from pathlib import Path
-import uharfbuzz as hb
-from fontTools.pens.boundsPen import BoundsPen
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-from fontTools.ttLib import TTFont
-from fontTools.varLib.instancer import instantiateVariableFont
+from draw import *
 
 USER = "PearlGrell"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DATA = HERE / "data.json"
-
-INK, PANEL, EMPTY, LINE = "#101214", "#1a1d21", "#2a2f35", "#343a41"
-WHITE, MUTE, RED, GOLD = "#f4f6f8", "#98a1ab", "#ff4a3d", "#ffb81c"
 
 # Projects shown by name in the open source panel. Anything else counts under "more".
 PROJECTS = {
@@ -131,96 +123,34 @@ def fetch_leetcode(data):
 
 # ---------- drawing ----------
 
-_faces = {}
-
-
-def face(**axes):
-    key = tuple(sorted(axes.items()))
-    if key not in _faces:
-        f = instantiateVariableFont(TTFont(HERE / "anybody.woff2"), axes)
-        f.flavor = None
-        b = io.BytesIO()
-        f.save(b)
-        _faces[key] = f, hb.Font(hb.Face(b.getvalue()))
-    return _faces[key]
-
-
-def outline(s, x, y, size, wdth, wght):
-    """Path data and bounds for one kerned line of text."""
-    f, h = face(wdth=wdth, wght=wght)
-    buf = hb.Buffer()
-    buf.add_str(s)
-    buf.guess_segment_properties()
-    hb.shape(h, buf, {"kern": True, "liga": True})
-    glyphs, order, k = f.getGlyphSet(), f.getGlyphOrder(), size / f["head"].unitsPerEm
-    path, box, cx = SVGPathPen(glyphs, ntos=lambda v: f"{v:.1f}".rstrip("0").rstrip(".")), BoundsPen(glyphs), 0
-    for i, q in zip(buf.glyph_infos, buf.glyph_positions):
-        t = (k, 0, 0, -k, x + (cx + q.x_offset) * k, y - q.y_offset * k)
-        g = glyphs[order[i.codepoint]]
-        g.draw(TransformPen(path, t))
-        g.draw(TransformPen(box, t))
-        cx += q.x_advance
-    return path.getCommands(), box.bounds
-
-
-def text(s, x, y, size, fill, wdth, wght, anchor="start"):
-    """Returns the SVG and the x where the text ends."""
-    _, b = outline(s, 0, 0, size, wdth, wght)
-    w = b[2] - b[0]
-    d, b = outline(s, x - b[0] - {"start": 0, "middle": w / 2, "end": w}[anchor], y, size, wdth, wght)
-    return f'<path d="{d}" fill="{fill}"/>', b[2]
-
-
-def width(s, size, wdth, wght):
-    _, b = outline(s, 0, 0, size, wdth, wght)
-    return b[2] - b[0]
-
-
-def rect(x, y, w, h, fill, extra=""):
-    return f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{fill}" {extra}/>'
-
-
-def svg(w, h, title, body):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">'
-            f"<title>{title}</title>{body}</svg>\n")
-
-
-def both_cell(x, y, s):
-    return (f'<path d="M{x+2:.2f} {y:.2f}H{x+s:.2f}L{x:.2f} {y+s:.2f}V{y+2:.2f}Q{x:.2f} {y:.2f} {x+2:.2f} {y:.2f}Z" fill="{RED}"/>'
-            f'<path d="M{x+s:.2f} {y:.2f}V{y+s-2:.2f}Q{x+s:.2f} {y+s:.2f} {x+s-2:.2f} {y+s:.2f}H{x:.2f}Z" fill="{GOLD}"/>')
+SWEEP = ".w{animation:w 2.4s .4s linear backwards}@keyframes w{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}"
 
 
 def calendar(data):
-    W, H, step, size, x0, y0 = 1000, 280, 17.75, 14.6, 31, 64
+    """A year as a seismograph: GitHub kicks up, LeetCode kicks down."""
+    W, H, mid, half = 1000, 440, 278, 112
     start, end = dt.date.fromisoformat(data["start"]), dt.date.fromisoformat(data["end"])
-    o, both, gh, lc, solved = rect(0, 0, W, H, PANEL), 0, 0, 0, 0
-    for i in range((end - start).days + 1):
-        d = start + dt.timedelta(days=i)
-        x, y = x0 + i // 7 * step, y0 + i % 7 * step
+    n = (end - start).days + 1
+    step, up, down, months = W / n, "", "", ""
+    both = gh = lc = solved = 0
+    for i in range(n):
+        d, x = start + dt.timedelta(days=i), i * step
         a, b = data["github"].get(d.isoformat(), 0), data["leetcode"].get(d.isoformat(), 0)
         solved += b
-        if d.day == 1 and i // 7 < 52:
-            o += text(d.strftime("%b"), x, y0 - 16, 23, MUTE, 78, 560)[0]
-        if a and b:
-            o += both_cell(x, y, size)
-            both += 1
-        elif a:
-            o += rect(x, y, size, size, RED, f'rx="2" opacity="{(0, .46, .64, .82, 1)[a]}"')
-            gh += 1
-        elif b:
-            o += rect(x, y, size, size, GOLD, f'rx="2" opacity="{.46 if b < 3 else .69 if b < 8 else .92:.2f}"')
-            lc += 1
-        else:
-            o += rect(x, y, size, size, EMPTY, 'rx="2"')
-    x = x0
-    for label, col in ((f"GitHub {data['contributions']:,}", RED), (f"LeetCode {solved:,}", GOLD), ("both", None)):
-        o += rect(x, H - 52, 18, 18, col, 'rx="2"') if col else both_cell(x, H - 52, 18)
-        t, x1 = text(label, x + 28, H - 35, 26, WHITE, 80, 600)
-        o, x = o + t, x1 + 34
+        both, gh, lc = both + bool(a and b), gh + bool(a and not b), lc + bool(b and not a)
+        if a:
+            up += f"M{x:.1f} {mid}v{-half * a / 4:.1f}h{step * .72:.1f}V{mid}Z"
+        if b:
+            down += f"M{x:.1f} {mid}v{half * math.sqrt(min(b, 36)) / 6:.1f}h{step * .72:.1f}V{mid}Z"
+        if d.day == 1 and x < W - 34:
+            months += text(d.strftime("%b"), x + 3, mid + half + 24, 19, INK, 76, 600)[0]
     total = both + gh + lc
-    o += text(f"{total} active days", W - 31, H - 35, 26, WHITE, 80, 600, "end")[0]
+    o = rect(0, 0, W, 2, INK) + text(f"Active {total} of {n} days", 540, 74, 40, INK, 80, 800)[0]
+    o += text(f"Up is GitHub, {data['contributions']:,} contributions.", 540, 108, 22, DEEP, 76, 560)[0]
+    o += text(f"Down is LeetCode, {solved:,} submissions.", 540, 136, 22, INK, 76, 560)[0]
+    o += f'<g class="w">{rect(0, mid - 1, W, 2, INK)}<path d="{up}" fill="{RED}"/><path d="{down}" fill="{INK}"/></g>{months}'
     alt = (f"{total} active days in the last year: {gh + both} on GitHub, {lc + both} on LeetCode, {both} on both.")
-    return svg(W, H, "GitHub and LeetCode activity", o), alt
+    return svg(W, H, "GitHub and LeetCode activity", PAPER, o, SWEEP), alt
 
 
 def short(n):
@@ -230,66 +160,64 @@ def short(n):
 def rank(key, n):
     title, noun, limits = LIMITS[key]
     i = next((i for i, m in enumerate(limits) if n >= m), len(limits) - 1)
-    return title, RANKS[i], f"{WORDS[i]} {noun}", short(n), "gold" if i < 5 else "silver"
+    return title, RANKS[i], f"{WORDS[i]} {noun}", short(n)
 
 
 def trophies(data):
-    W, H = 1000, 330
-    rainbow = ["#ff3b3b", "#ff9a1f", "#ffe03d", "#2fcf6b", "#2f8bff", "#a55cff"]
-    metals = {"gold": (GOLD, "#c98500", "#ffe39a"), "silver": ("#cdd4db", "#8a949e", "#ffffff"),
-              "rainbow": ("url(#rain)", "url(#rain)", "#ffffff")}
-    o = rect(0, 0, W, H, INK)
-    o += '<defs><linearGradient id="rain" gradientUnits="userSpaceOnUse" x1="842" y1="0" x2="926" y2="0">'
-    o += "".join(f'<stop offset="{k/5:.1f}" stop-color="{c}"/>' for k, c in enumerate(rainbow)) + "</linearGradient></defs>"
+    W, H = 1000, 300
+    o = rect(0, 0, W, 2, INK)
     cups = [rank(k, data["totals"][k]["total"]) for k in LIMITS]
-    cups.append(("MultiLanguage", "S", "Rainbow Lang User", str(data["languages"]), "rainbow"))
-    for i, (title, r, name, value, metal) in enumerate(cups):
-        x = 25 + i * 192
-        m = x + 91
-        c, d, l = metals[metal]
-        o += f'<rect x="{x}" y="22" width="182" height="286" fill="none" stroke="{LINE}" stroke-width="2"/>'
-        o += text(title, m, 58, 25, WHITE, 78, 720, "middle")[0]
+    cups.append(("MultiLanguage", "S", "Rainbow Lang User", str(data["languages"])))
+    for i, (title, r, name, value) in enumerate(cups):
+        m = 118 + i * 191
+        c, on = (RED, INK) if r[0] == "S" else (INK, WHITE)
         if r[0] == "S":  # laurel wreath
             for s in (-1, 1):
                 for k in range(6):
                     a = math.radians(72 - k * 17)
-                    px, py = m + s * 73 * math.cos(a), 142 + 66 * math.sin(a)
+                    px, py = m + s * 73 * math.cos(a), 98 + 66 * math.sin(a)
                     turn = math.degrees(math.atan2(-66 * math.cos(a), s * 73 * math.sin(a)))
                     for off in (-26, 26):
                         o += (f'<path transform="translate({px:.1f} {py:.1f}) rotate({turn+off:.1f})" '
-                              f'd="M0 0Q8 -5.5 17 0Q8 5.5 0 0Z" fill="{rainbow[k] if metal == "rainbow" else d}"/>')
-        o += (f'<path d="M{m-33} 96H{m-50}C{m-52} 122 {m-42} 136 {m-23} 139M{m+33} 96H{m+50}C{m+52} 122 {m+42} 136 {m+23} 139" fill="none" stroke="{d}" stroke-width="6" stroke-linejoin="round"/>'
-              f'<path d="M{m-34} 88H{m+34}C{m+34} 130 {m+22} 152 {m+6} 158H{m-6}C{m-22} 152 {m-34} 130 {m-34} 88Z" fill="{c}"/>'
-              f'<path d="M{m+14} 88H{m+34}C{m+34} 130 {m+22} 152 {m+6} 158H{m}C{m+12} 146 {m+16} 122 {m+14} 88Z" fill="#000" opacity=".16"/>'
-              f'<path d="M{m-27} 94H{m-20}C{m-20} 118 {m-16} 134 {m-10} 146C{m-22} 136 {m-27} 116 {m-27} 94Z" fill="{l}" opacity=".6"/>'
-              f'<rect x="{m-39}" y="79" width="78" height="10" rx="3" fill="{c}"/><rect x="{m-39}" y="79" width="78" height="3.5" rx="1.7" fill="{l}" opacity=".7"/>'
-              f'<rect x="{m-10}" y="157" width="20" height="6" rx="3" fill="{c}"/><path d="M{m-5} 163H{m+5}L{m+9} 180H{m-9}Z" fill="{d}"/>'
-              f'<rect x="{m-20}" y="179" width="40" height="8" rx="2" fill="{c}"/><rect x="{m-29}" y="187" width="58" height="13" rx="2" fill="{d}"/>')
-        o += text(r, m, 130 if len(r) < 3 else 127, 36 if len(r) == 1 else 32 if len(r) == 2 else 27, INK, 80, 900, "middle")[0]
-        o += text(name, m, 247, 20, MUTE, 70, 560, "middle")[0] + text(value, m, 288, 34, WHITE, 80, 800, "middle")[0]
+                              f'd="M0 0Q8 -5.5 17 0Q8 5.5 0 0Z" fill="{INK}"/>')
+        o += (f'<g transform="translate({m} -44)"><path d="M-33 96H-50C-52 122 -42 136 -23 139M33 96H50C52 122 42 136 23 139" fill="none" stroke="{c}" stroke-width="6"/>'
+              f'<path d="M-39 80H39V88H34C34 130 22 152 6 158L5 164L9 180H20V187H29V200H-29V187H-20V180H-9L-5 164L-6 158C-22 152 -34 130 -34 88H-39Z" fill="{c}"/></g>')
+        o += text(r, m, 86 if len(r) < 3 else 83, 36 if len(r) == 1 else 32 if len(r) == 2 else 26, on, 80, 900, "middle")[0]
+        o += text(value, m, 224, 46, INK, 92, 860, "middle")[0]
+        o += text(title, m, 250, 21, INK, 76, 680, "middle")[0] + text(name, m, 273, 18, GREY, 70, 540, "middle")[0]
     t = {k: rank(k, data["totals"][k]["total"]) for k in LIMITS}
     alt = (f"GitHub trophies: {t['commits'][3]} commits, {t['commits'][1]}. {t['prs'][3]} pull requests, {t['prs'][1]}. "
            f"{t['issues'][3]} issues, {t['issues'][1]}. {t['repos'][3]} repositories, {t['repos'][1]}. "
            f"{data['languages']} languages, secret trophy.")
-    return svg(W, H, "GitHub trophies", o), alt
+    return svg(W, H, "GitHub trophies", PAPER, o), alt
 
 
 def open_source(data):
-    W, H, src = 1000, 330, data["open_source"]
+    """Each name takes an area that follows its count, so its size follows the square root."""
+    W, src = 1000, data["open_source"]
     n = src["more_projects"]
     word = "one two three four five six seven eight nine ten".split()[n - 1] if 0 < n <= 10 else str(n)
     cells = sorted(src["named"].items(), key=lambda kv: -kv[1]) + [(f"{word} more", src["more_prs"])]
     total = sum(c for _, c in cells)
-    o = rect(0, 0, W, H, INK) + text(f"{total} open source PRs merged", 30, 82, 56, WHITE, 82, 860)[0]
-    for i, row in enumerate((cells[:3], cells[3:])):
-        x, y = 30, 182 + i * 92
-        ws = [width(name, 54, 74, 640) + 8 + width(str(c), 29, 80, 760) for name, c in row]
-        gap = (W - 60 - sum(ws)) / (len(row) - 1)
-        for (name, c), w in zip(row, ws):
-            o += text(name, x, y, 54, WHITE, 74, 640)[0] + text(str(c), x + w, y - 24, 29, GOLD, 80, 760, "end")[0]
-            x += w + gap
+    o, x, y, first = "", 30, 0, True
+    for k, line in enumerate((f"{total} pull requests", "merged into other", "people\u2019s projects")):
+        o += text(line, 730, 88 + k * 29, 27, WHITE, 78, 700)[0]
+    for i, (name, c) in enumerate(cells):
+        size = min(170, max(54, 34 * math.sqrt(c)))
+        if i == 0:
+            size = min(size, size * 560 / width(name, size, 74, 680))
+        up = max(.42 * size, 18)
+        w = width(name, size, 74, 680) + 8 + width(str(c), up, 80, 760)
+        if i == 0:
+            x, y = 30, 72 + .675 * size
+        elif i == 1:
+            x, y = 106, y + 122
+        elif x + w > W - 30:
+            x, y = 30, y + 86
+        o += text(name, x, y, size, WHITE, 74, 680)[0] + text(str(c), x + w, y - .675 * (size - up), up, MUTE, 80, 760, "end")[0]
+        x += w + 46
     alt = f"{total} open source PRs merged: " + ", ".join(f"{name} {c}" for name, c in cells) + "."
-    return svg(W, H, "Open source", o), alt
+    return svg(W, round(y + 62), "Open source", INK, o), alt
 
 
 def main():
