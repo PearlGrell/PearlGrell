@@ -1,5 +1,5 @@
-"""Draw the panels that don't change with the numbers. Run it after editing one."""
-import math
+"""Draw the panels. Run it after editing one; stats/update.py redraws the contests every night."""
+import json, math
 from draw import *
 
 ASSETS = HERE.parent / "assets"
@@ -86,8 +86,8 @@ def xiv():
     return opened("XIV", "My own language, in C++", o, css)
 
 
-def contests():
-    lines = [["Knight on LeetCode at ", "*1922", ". Three stars"], ["on CodeChef at ", "*1643", ". All India rank ", "*34"],
+def contests(badge, rating):
+    lines = [[f"{badge} on LeetCode at ", f"*{rating}", ". Three stars"], ["on CodeChef at ", "*1643", ". All India rank ", "*34"],
              ["in the Naukri Engineer\u2019s Ring of Honour 2025,"], ["and college champion in ", "*round 1", " of"],
              ["the 2026 one. ", "*53rd", " of more than 8,000"], ["in GSSoC 2025."]]
     o, css, n = "", "", 0
@@ -139,7 +139,8 @@ def languages():
 
 
 if __name__ == "__main__":
-    out = {"first": first(), "last": last(), "vibez": vibez(), "xiv": xiv(), "contests": contests(), "languages": languages(),
+    contest = json.loads((HERE / "data.json").read_text())["contest"]
+    out = {"first": first(), "last": last(), "vibez": vibez(), "xiv": xiv(), "contests": contests(**contest), "languages": languages(),
            "marginalia": row("Marginalia", "A book reader you can ask questions, offline"),
            "archive": row("The Archive", "A blog for prose and poetry"),
            "synapse": row("Synapse", "A prompt, then an outline, then a draft")}

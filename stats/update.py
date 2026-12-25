@@ -1,12 +1,13 @@
-"""Refresh the activity calendar, trophies and open source panels.
+"""Refresh the activity calendar, trophies, open source and contest panels.
 
 Reads public GitHub and LeetCode data, merges it into stats/data.json and redraws
-three SVGs. Run with --offline to redraw from data.json without fetching.
+four SVGs. Run with --offline to redraw from data.json without fetching.
 """
 import datetime as dt, json, math, os, re, sys, urllib.parse, urllib.request
 from collections import Counter
 from pathlib import Path
 from draw import *
+from panels import contests
 
 USER = "PearlGrell"
 HERE = Path(__file__).resolve().parent
@@ -121,6 +122,17 @@ def fetch_leetcode(data):
     print(f"LeetCode: {len(fresh)} active days")
 
 
+def fetch_contest(data):
+    r = request("https://leetcode.com/graphql", {
+        "query": "query($u:String!){userContestRanking(username:$u){rating badge{name}}}",
+        "variables": {"u": USER}}, {"Referer": "https://leetcode.com/"})["data"]["userContestRanking"]
+    rating, badge = int(r["rating"]), (r["badge"] or {}).get("name")
+    if rating < 1000 or badge not in ("Knight", "Guardian"):  # the sentence needs a title
+        raise RuntimeError(f"unexpected contest ranking {r}")
+    data["contest"] = {"rating": rating, "badge": badge}
+    print(f"LeetCode contests: {badge}, {rating}")
+
+
 # ---------- drawing ----------
 
 SWEEP = ".w{animation:w 2.4s .4s linear backwards}@keyframes w{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}"
@@ -226,14 +238,18 @@ def main():
         repos = fetch_calendar(data)
         fetch_totals(data, repos)
         fetch_open_source(data)
-        try:
-            fetch_leetcode(data)
-        except Exception as e:  # LeetCode sometimes refuses servers; keep the last known days
-            print(f"::warning::LeetCode not updated: {e!r}")
+        for fetch in (fetch_leetcode, fetch_contest):
+            try:
+                fetch(data)
+            except Exception as e:  # LeetCode sometimes refuses servers; keep the last known numbers
+                print(f"::warning::{fetch.__name__} skipped: {e!r}")
         for k in ("github", "leetcode"):
             data[k] = {d: v for d, v in sorted(data[k].items()) if v and d >= data["start"]}
     readme = (ROOT / "README.md").read_text()
     drawn = {"calendar": calendar(data), "trophies": trophies(data), "oss": open_source(data)}
+    alt = re.search(r'src="assets/contests\.svg"[^>]*? alt="([^"]*)', readme)[1]
+    c = data["contest"]
+    drawn["contests"] = contests(**c), re.sub(r"^LeetCode [^.]*", f"LeetCode {c['badge']}, {c['rating']}", alt)
     for name, (image, alt) in drawn.items():
         readme, n = re.subn(rf'(src="assets/{name}\.svg"[^>]*? alt=")[^"]*', lambda m: m[1] + alt, readme)
         if n != 1:

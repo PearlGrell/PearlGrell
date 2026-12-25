@@ -27,7 +27,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Commit if anything changed
         run: |
-          git add README.md stats/data.json assets/calendar.svg assets/trophies.svg assets/oss.svg
+          git add README.md stats/data.json assets/calendar.svg assets/trophies.svg assets/oss.svg assets/contests.svg
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

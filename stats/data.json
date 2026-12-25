@@ -2,6 +2,10 @@
  "start": "2025-12-21",
  "end": "2026-12-25",
  "contributions": 1591,
+ "contest": {
+  "rating": 1922,
+  "badge": "Knight"
+ },
  "languages": 11,
  "totals": {
   "commits": {
