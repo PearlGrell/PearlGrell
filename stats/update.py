@@ -14,7 +14,7 @@ USER = "PearlGrell"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DATA = HERE / "data.json"
-FIRST_YEAR = 2026  # the website lists every year from this one on
+FIRST_YEAR = 2025  # the website lists every year from this one on
 
 # Projects shown by name in the open source panel. Anything else counts under "more".
 PROJECTS = {
@@ -86,17 +86,22 @@ def fetch_calendar(data):
 
 
 def fetch_years(data):
-    """Contributions in each calendar year, for the year buttons on the website."""
+    """Each calendar year's contributions, and its days from before the past year, for the website."""
     years = data.setdefault("years", {})
     for year in range(FIRST_YEAR, int(data["end"][:4]) + 1):
         page = urllib.request.Request(
             f"https://github.com/users/{USER}/contributions?from={year}-01-01&to={year}-12-31",
             headers={"User-Agent": "profile-stats", "X-Requested-With": "XMLHttpRequest"})
         with urllib.request.urlopen(page, timeout=30) as r:
-            total = re.search(rf"([\d,]+)\s+contributions?\s+in\s+{year}", r.read().decode())
+            html = r.read().decode()
+        total = re.search(rf"([\d,]+)\s+contributions?\s+in\s+{year}", html)
         if not total:
             raise RuntimeError(f"no total for {year} on GitHub's contributions page")
         # GitHub reports fewer when private contributions are hidden, so never go down.
+        for cell in re.findall(r"<td[^>]*data-date[^>]*>", html):
+            d, v = re.search(r'data-date="([\d-]+)"', cell)[1], int(re.search(r'data-level="([0-4])"', cell)[1])
+            if d[:4] == str(year) and d < data["start"]:
+                data["github"][d] = max(v, data["github"].get(d, 0))
         years[str(year)] = max(int(total[1].replace(",", "")), years.get(str(year), 0))
     print(f"GitHub by year: {years}")
 
@@ -131,10 +136,10 @@ def fetch_open_source(data):
 
 def fetch_leetcode(data):
     fresh = {}
-    for year in sorted({data["start"][:4], data["end"][:4]}):
+    for year in range(FIRST_YEAR, int(data["end"][:4]) + 1):
         r = request("https://leetcode.com/graphql", {
             "query": "query($u:String!,$y:Int){matchedUser(username:$u){userCalendar(year:$y){submissionCalendar}}}",
-            "variables": {"u": USER, "y": int(year)}}, {"Referer": "https://leetcode.com/"})
+            "variables": {"u": USER, "y": year}}, {"Referer": "https://leetcode.com/"})
         for t, n in json.loads(r["data"]["matchedUser"]["userCalendar"]["submissionCalendar"]).items():
             fresh[dt.datetime.fromtimestamp(int(t), dt.timezone.utc).date().isoformat()] = int(n)
     data["leetcode"].update(fresh)
