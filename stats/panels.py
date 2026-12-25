@@ -31,8 +31,8 @@ def name(s, x, y, size, measure, plate=False, delay=0):
 def first():
     o, css = name("Aryan", 30, 212, 262, 560)
     for i, line in enumerate(("Flutter, TypeScript, and", "a language called XIV")):
-        o += text(line, 300, 344 + i * 35, 31, INK, 80, 640)[0]
-    return svg(700, 420, "Aryan", PAPER, o, css)
+        o += text(line, 640, 174 + i * 36, 31, INK, 80, 640)[0]
+    return svg(1000, 286, "Aryan", PAPER, o, css)
 
 
 def last():
@@ -41,13 +41,14 @@ def last():
 
 
 def link(label):
-    o, x = text(label, 100, 45, 28, INK, 76, 620)
-    return svg(300, 70, label, PAPER, o + rect(100, 52, x - 100, 2, INK))
+    # GitHub sets lines 24px tall, so anything under 9% of the width leaves gaps on a phone.
+    o, x = text(label, 30, 52, 31, INK, 76, 620)
+    return svg(333, 92, label, PAPER, o + rect(30, 60, x - 30, 2, INK))
 
 
 def row(title, note):
-    o = rect(0, 0, 1000, 2, INK) + text(title, 30, 57, 48, INK, 56, 620)[0] + text(note, 540, 51, 24, INK, 74, 540)[0]
-    return svg(1000, 84, title, PAPER, o)
+    o = rect(0, 0, 1000, 2, INK) + text(title, 30, 61, 48, INK, 56, 620)[0] + text(note, 540, 55, 24, INK, 74, 540)[0]
+    return svg(1000, 92, title, PAPER, o)
 
 
 def opened(title, note, art, css, h=330):

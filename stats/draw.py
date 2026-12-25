@@ -119,5 +119,5 @@ def svg(w, h, title, ground, body, css=""):
             + (f"<style>{css}@media (prefers-reduced-motion:reduce){{*{{animation:none!important}}}}</style>" if css else "")
             + f'<defs><pattern id="grain" width="100" height="100" patternUnits="userSpaceOnUse">'
               f'<image width="100" height="100" href="data:image/png;base64,{GRAIN}"/></pattern></defs>'
-            + rect(0, 0, w, h, ground) + body
-            + rect(0, 0, w, h, "url(#grain)", f'opacity="{.8 if ground == PAPER else .38}"') + "</svg>\n")
+            + rect(-4, -4, w + 8, h + 8, ground) + body
+            + rect(-4, -4, w + 8, h + 8, "url(#grain)", f'opacity="{.8 if ground == PAPER else .38}"') + "</svg>\n")
