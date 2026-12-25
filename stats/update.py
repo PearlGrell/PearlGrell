@@ -1,9 +1,10 @@
 """Refresh the activity calendar, trophies, open source and contest panels.
 
-Reads public GitHub and LeetCode data, merges it into stats/data.json and redraws
+Runs every night on my server, with no GitHub login: it reads public GitHub and
+LeetCode data, merges it into stats/data.json and redraws
 four SVGs. Run with --offline to redraw from data.json without fetching.
 """
-import datetime as dt, json, math, os, re, sys, urllib.parse, urllib.request
+import datetime as dt, json, math, re, sys, urllib.parse, urllib.request
 from collections import Counter
 from pathlib import Path
 from draw import *
@@ -43,9 +44,8 @@ def request(url, body=None, headers=None):
         return json.load(r)
 
 
-def github(path, body=None):
-    return request("https://api.github.com/" + path, body, {
-        "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"], "Accept": "application/vnd.github+json"})
+def github(path):
+    return request("https://api.github.com/" + path, headers={"Accept": "application/vnd.github+json"})
 
 
 def search(kind, q, per_page=1, page=1):
@@ -56,30 +56,32 @@ def search(kind, q, per_page=1, page=1):
 
 
 def fetch_calendar(data):
-    r = github("graphql", {"query": """query($u:String!){user(login:$u){
-        repositories(ownerAffiliations:OWNER,privacy:PUBLIC){totalCount}
-        contributionsCollection{contributionCalendar{totalContributions
-          weeks{contributionDays{date contributionLevel}}}}}}""", "variables": {"u": USER}})
-    if r.get("errors"):
-        raise RuntimeError(r["errors"])
-    user = r["data"]["user"]
-    cal = user["contributionsCollection"]["contributionCalendar"]
-    names = ["NONE", "FIRST_QUARTILE", "SECOND_QUARTILE", "THIRD_QUARTILE", "FOURTH_QUARTILE"]
-    days = {d["date"]: names.index(d["contributionLevel"]) for w in cal["weeks"] for d in w["contributionDays"]}
+    # The calendar on the public profile page. The API only gives it to someone logged in.
+    page = urllib.request.Request(f"https://github.com/users/{USER}/contributions",
+                                  headers={"User-Agent": "profile-stats", "X-Requested-With": "XMLHttpRequest"})
+    with urllib.request.urlopen(page, timeout=30) as r:
+        html = r.read().decode()
+    days = {}
+    for cell in re.findall(r"<td[^>]*data-date[^>]*>", html):
+        days[re.search(r'data-date="([\d-]+)"', cell)[1]] = int(re.search(r'data-level="([0-4])"', cell)[1])
+    total = re.search(r"([\d,]+)\s+contributions?\s+in the last year", html)
+    if not total or len(days) < 360:
+        raise RuntimeError(f"GitHub's contributions page has changed: found {len(days)} days")
+    total = int(total[1].replace(",", ""))
     active = sum(v > 0 for v in days.values())
     known = sum(data["github"].get(d, 0) > 0 for d in days)
-    print(f"GitHub: {cal['totalContributions']} contributions, {active} active days ({known} already known)")
+    print(f"GitHub: {total} contributions, {active} active days ({known} already known)")
     # If private contributions are hidden, GitHub reports far fewer. Keep the known days then.
     full = active >= known * 0.9
     for d, v in days.items():
         if full or v:
             data["github"][d] = v if full else max(v, data["github"].get(d, 0))
     if full:
-        data["contributions"] = cal["totalContributions"]
+        data["contributions"] = total
     else:
-        print("::warning::Private contributions look hidden, so the total was left alone")
+        print("Warning: private contributions look hidden, so the total was left alone")
     data["start"], data["end"] = min(days), max(days)
-    return user["repositories"]["totalCount"]
+    return github(f"users/{USER}")["public_repos"]
 
 
 def fetch_totals(data, public_repos):
@@ -88,7 +90,7 @@ def fetch_totals(data, public_repos):
         "prs": search("issues", f"author:{USER} is:pr is:public")["total_count"],
         "repos": public_repos,
     }
-    # Totals include private work this job cannot see, so only add new public work to them.
+    # Totals include private work this script cannot see, so only add new public work to them.
     for k, n in seen.items():
         t = data["totals"][k]
         if t["public"] is not None:
@@ -242,7 +244,7 @@ def main():
             try:
                 fetch(data)
             except Exception as e:  # LeetCode sometimes refuses servers; keep the last known numbers
-                print(f"::warning::{fetch.__name__} skipped: {e!r}")
+                print(f"Warning: {fetch.__name__} skipped: {e!r}")
         for k in ("github", "leetcode"):
             data[k] = {d: v for d, v in sorted(data[k].items()) if v and d >= data["start"]}
     readme = (ROOT / "README.md").read_text()
