@@ -46,9 +46,20 @@ def link(label):
     return svg(333, 92, label, PAPER, o + rect(30, 60, x - 30, 2, INK))
 
 
-def row(title, note):
-    o = rect(0, 0, 1000, 2, INK) + text(title, 30, 61, 48, INK, 56, 620)[0] + text(note, 540, 55, 24, INK, 74, 540)[0]
-    return svg(1000, 92, title, PAPER, o)
+def row(title, note, w=1000):
+    """A project's line, which links to its code. A narrower one leaves room for a demo() beside it."""
+    o = rect(0, 0, w, 2, INK) + text(title, 30, 61, 48, INK, 56, 620)[0] + text(note, 330, 55, 24, INK, 74, 540)[0]
+    return svg(w, 92, title, PAPER, o)
+
+
+def demo():
+    o, x = text("View live demo", 20, 55, 27, INK, 76, 700)
+    return svg(220, 92, "View live demo", PAPER, rect(0, 0, 220, 2, INK) + o + rect(20, 62, x - 20, 2, INK))
+
+
+def download():
+    o, x = text("Download the app", 30, 50, 31, WHITE, 76, 700)
+    return svg(1000, 92, "Download the app", INK, o + rect(30, 58, x - 30, 2, WHITE))
 
 
 def opened(title, note, art, css, h=330):
@@ -142,8 +153,9 @@ if __name__ == "__main__":
     contest = json.loads((HERE / "data.json").read_text())["contest"]
     out = {"first": first(), "last": last(), "vibez": vibez(), "xiv": xiv(), "contests": contests(**contest), "languages": languages(),
            "marginalia": row("Marginalia", "A book reader you can ask questions, offline"),
-           "archive": row("The Archive", "A blog for prose and poetry"),
-           "synapse": row("Synapse", "A prompt, then an outline, then a draft")}
+           "archive": row("The Archive", "A blog for prose and poetry", 780),
+           "synapse": row("Synapse", "A prompt, then an outline, then a draft", 780),
+           "demo": demo(), "download": download()}
     out |= {f"link-{s.lower()}": link(s) for s in ("Website", "Resume", "LinkedIn", "LeetCode", "Instagram", "Email")}
     for key, image in out.items():
         (ASSETS / f"{key}.svg").write_text(image)
