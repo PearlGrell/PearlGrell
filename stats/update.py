@@ -14,6 +14,7 @@ USER = "PearlGrell"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DATA = HERE / "data.json"
+FIRST_YEAR = 2026  # the website lists every year from this one on
 
 # Projects shown by name in the open source panel. Anything else counts under "more".
 PROJECTS = {
@@ -82,6 +83,22 @@ def fetch_calendar(data):
         print("Warning: private contributions look hidden, so the total was left alone")
     data["start"], data["end"] = min(days), max(days)
     return github(f"users/{USER}")["public_repos"]
+
+
+def fetch_years(data):
+    """Contributions in each calendar year, for the year buttons on the website."""
+    years = data.setdefault("years", {})
+    for year in range(FIRST_YEAR, int(data["end"][:4]) + 1):
+        page = urllib.request.Request(
+            f"https://github.com/users/{USER}/contributions?from={year}-01-01&to={year}-12-31",
+            headers={"User-Agent": "profile-stats", "X-Requested-With": "XMLHttpRequest"})
+        with urllib.request.urlopen(page, timeout=30) as r:
+            total = re.search(rf"([\d,]+)\s+contributions?\s+in\s+{year}", r.read().decode())
+        if not total:
+            raise RuntimeError(f"no total for {year} on GitHub's contributions page")
+        # GitHub reports fewer when private contributions are hidden, so never go down.
+        years[str(year)] = max(int(total[1].replace(",", "")), years.get(str(year), 0))
+    print(f"GitHub by year: {years}")
 
 
 def fetch_totals(data, public_repos):
@@ -240,13 +257,14 @@ def main():
         repos = fetch_calendar(data)
         fetch_totals(data, repos)
         fetch_open_source(data)
-        for fetch in (fetch_leetcode, fetch_contest):
+        for fetch in (fetch_years, fetch_leetcode, fetch_contest):
             try:
                 fetch(data)
-            except Exception as e:  # LeetCode sometimes refuses servers; keep the last known numbers
+            except Exception as e:  # LeetCode sometimes refuses servers, for one; keep the last known numbers
                 print(f"Warning: {fetch.__name__} skipped: {e!r}")
+        keep = min(data["start"], f"{FIRST_YEAR}-01-01")
         for k in ("github", "leetcode"):
-            data[k] = {d: v for d, v in sorted(data[k].items()) if v and d >= data["start"]}
+            data[k] = {d: v for d, v in sorted(data[k].items()) if v and d >= keep}
     readme = (ROOT / "README.md").read_text()
     drawn = {"calendar": calendar(data), "trophies": trophies(data), "oss": open_source(data)}
     alt = re.search(r'src="assets/contests\.svg"[^>]*? alt="([^"]*)', readme)[1]
